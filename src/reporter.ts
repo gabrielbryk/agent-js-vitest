@@ -365,6 +365,22 @@ export class RPReporter implements Reporter {
 
   // Finish launch
   async onTestRunEnd() {
+    // Vitest doesn't always fire onTestModuleEnd / onTestSuiteResult for
+    // suites whose setup crashes or hard-timeouts. Any items still open
+    // when we finish the launch would leave it IN_PROGRESS server-side
+    // until housekeeping interrupts it hours later. Flush them as
+    // INTERRUPTED before finishing the launch.
+    const finishTime = clientHelpers.now();
+    for (const [entityId, testItem] of this.testItems) {
+      if (!testItem.finishSend) {
+        const { promise } = this.client.finishTestItem(testItem.id, {
+          endTime: finishTime,
+          status: STATUSES.INTERRUPTED,
+        });
+        this.addRequestToPromisesQueue(promise, 'Failed to finish dangling test item.');
+        this.testItems.set(entityId, { ...testItem, finishSend: true });
+      }
+    }
     if (!this.config.launchId) {
       const { promise } = this.client.finishLaunch(this.launchId, {
         endTime: clientHelpers.now(),

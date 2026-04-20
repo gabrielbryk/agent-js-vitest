@@ -15,7 +15,7 @@
  *
  */
 
-import { normalize, sep } from 'node:path';
+import { posix, sep } from 'node:path';
 import * as vitest from 'vitest';
 // @ts-ignore
 import { name as pjsonName, version as pjsonVersion } from '../package.json';
@@ -58,8 +58,11 @@ export const promiseErrorHandler = (promise: Promise<void>, message = ''): Promi
 export const getBasePath = (filePath: string, rootDir: string) =>
   filePath.replace(rootDir, '').replace(new RegExp('\\'.concat(sep), 'g'), '/');
 
+// Always use posix separators — `path.normalize` on Windows re-introduces
+// backslashes and ReportPortal's "previous failures for this test" dedup
+// keys off codeRef, so inconsistent separators across OSes split history.
 export const getCodeRef = (basePath: string, itemTitle: string): string =>
-  normalize([basePath, itemTitle].join('/'));
+  posix.normalize([basePath, itemTitle].join('/'));
 
 export const isErrorLog = (message: string): boolean => {
   return message.toLowerCase().includes('error');

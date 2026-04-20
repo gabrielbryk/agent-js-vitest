@@ -162,7 +162,9 @@ export class RPReporter implements Reporter {
       const finishTestItemObj: FinishTestItemObjType = {
         endTime: startTime,
         status: STATUSES.SKIPPED,
-        attributes: mode === TASK_MODE.todo ? [{ value: TASK_MODE.todo }] : [],
+        // Tag with `key: 'status'` so RP's UI can filter. Keyless attributes
+        // render as `null:todo` and break the "all todos" filter.
+        attributes: [{ key: 'status', value: mode }],
       };
       const { promise } = this.client.finishTestItem(tempId, finishTestItemObj);
       this.addRequestToPromisesQueue(promise, 'Failed to finish test item.');
@@ -237,7 +239,7 @@ export class RPReporter implements Reporter {
         finishTestItemObj.endTime = diagnostic.startTime + Math.round(diagnostic.duration);
       }
       if (entity.options?.mode === TASK_MODE.todo) {
-        finishTestItemObj.attributes = [{ value: TASK_MODE.todo }];
+        finishTestItemObj.attributes = [{ key: 'status', value: TASK_MODE.todo }];
       }
 
       return finishTestItemObj;
@@ -364,7 +366,27 @@ export class RPReporter implements Reporter {
   }
 
   // Finish launch
-  async onTestRunEnd() {
+  async onTestRunEnd(
+    _testModules?: ReadonlyArray<TestModule>,
+    unhandledErrors?: ReadonlyArray<unknown>,
+    _reason?: string,
+  ) {
+    // Attach any unhandled module-level errors to the launch itself so they
+    // surface in RP instead of being silently dropped. These arise when a
+    // test file's setup / import crashes — exactly the case that also leaves
+    // suites in the dangling state handled below.
+    if (unhandledErrors?.length && this.launchId) {
+      const errorTime = clientHelpers.now();
+      for (const err of unhandledErrors) {
+        const message = this.formatUnhandledError(err);
+        this.sendLog(this.launchId, {
+          time: errorTime,
+          level: PREDEFINED_LOG_LEVELS.ERROR,
+          message,
+        });
+      }
+    }
+
     // Vitest doesn't always fire onTestModuleEnd / onTestSuiteResult for
     // suites whose setup crashes or hard-timeouts. Any items still open
     // when we finish the launch would leave it IN_PROGRESS server-side
@@ -387,9 +409,27 @@ export class RPReporter implements Reporter {
       });
       this.addRequestToPromisesQueue(promise, 'Failed to finish launch.');
     }
-    await Promise.all(this.promises);
+    // Drain promises iteratively — handlers above may enqueue follow-up
+    // writes (e.g. the RP client's batch retry), and a single Promise.all
+    // snapshot would miss them.
+    while (this.promises.length > 0) {
+      const pending = this.promises.splice(0);
+      await Promise.all(pending);
+    }
     this.launchId = null;
     this.testItems.clear();
+  }
+
+  private formatUnhandledError(err: unknown): string {
+    if (err instanceof Error) {
+      return err.stack || `${err.name}: ${err.message}`;
+    }
+    if (typeof err === 'string') return err;
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
   }
 
   // onTestRemoved(trigger?: string) {

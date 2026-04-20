@@ -1,6 +1,6 @@
 {
   "name": "@reportportal/agent-js-vitest",
-  "version": "5.2.1",
+  "version": "5.3.0-gridlink.1",
   "description": "Agent to integrate Vitest with ReportPortal.",
   "scripts": {
     "build": "npm run clean && tsc",
@@ -9,7 +9,8 @@
     "format": "npm run lint -- --fix",
     "postbuild": "mkdir -p build && cp -R src/scripts build/",
     "test": "jest",
-    "test:coverage": "jest --coverage"
+    "test:coverage": "jest --coverage",
+    "prepare": "npm run build"
   },
   "main": "build/index.js",
   "types": "build/index.d.ts",
